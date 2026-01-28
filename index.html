@@ -1,0 +1,2643 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>FLAC 无损音乐播放器</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        }
+
+        body {
+            background: #f5f5f7;
+            color: #333;
+            min-height: 100vh;
+            padding: 0;
+            overflow-x: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* 移动端优化 - 顶部导航栏 */
+        .mobile-header {
+            display: none;
+            background: white;
+            padding: 12px 15px;
+            border-bottom: 1px solid #e5e5e7;
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            z-index: 100;
+            width: 100%;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+
+        .mobile-title {
+            font-size: 18px;
+            font-weight: 600;
+            color: #0078ff;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .mobile-nav-toggle {
+            margin-left: auto;
+            background: none;
+            border: none;
+            font-size: 20px;
+            color: #666;
+            cursor: pointer;
+            padding: 5px;
+        }
+
+        /* 主容器 - 桌面端三栏，移动端堆叠 */
+        .container {
+            display: grid;
+            grid-template-columns: 220px 1fr 280px;
+            gap: 15px;
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 15px;
+            min-height: calc(100vh - 280px); /* 为播放器控件留出空间 */
+            flex: 1;
+        }
+
+        /* 侧边栏 - 移动端变为下拉/抽屉 */
+        .category-sidebar {
+            background: white;
+            border-radius: 12px;
+            padding: 15px;
+            box-shadow: 0 2px 12px rgba(0,0,0,0.08);
+            height: fit-content;
+            position: sticky;
+            top: 15px;
+        }
+
+        /* 播放器主区域 */
+        .player-section {
+            background: white;
+            border-radius: 12px;
+            padding: 20px;
+            box-shadow: 0 2px 12px rgba(0,0,0,0.08);
+            height: fit-content;
+            min-height: 500px;
+        }
+
+        /* 排行榜区域 */
+        .rank-section {
+            background: white;
+            border-radius: 12px;
+            padding: 20px;
+            box-shadow: 0 2px 12px rgba(0,0,0,0.08);
+            height: fit-content;
+            position: sticky;
+            top: 15px;
+        }
+
+        /* 移动端菜单抽屉 */
+        .mobile-drawer {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 280px;
+            height: 100%;
+            background: white;
+            z-index: 1000;
+            box-shadow: 2px 0 12px rgba(0,0,0,0.15);
+            transform: translateX(-100%);
+            transition: transform 0.3s ease;
+            overflow-y: auto;
+            padding-top: 60px;
+            overflow-x: hidden;
+        }
+
+        .mobile-drawer.active {
+            transform: translateX(0);
+        }
+
+        .drawer-overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.5);
+            z-index: 999;
+        }
+
+        .drawer-overlay.active {
+            display: block;
+        }
+
+        /* ========== 通用组件样式 ========== */
+        .category-title {
+            font-size: 16px;
+            margin-bottom: 20px;
+            font-weight: 600;
+            color: #1d1d1f;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .quick-actions {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+
+        .action-btn {
+            padding: 8px 16px;
+            border-radius: 8px;
+            border: 1px solid #e5e5e7;
+            background: white;
+            color: #1d1d1f;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.2s;
+            flex: 1;
+            min-width: 0;
+            justify-content: center;
+        }
+
+        .action-btn:hover {
+            background: #f5f5f7;
+        }
+
+        .action-btn.active {
+            background: #0078ff;
+            color: white;
+            border-color: #0078ff;
+        }
+
+        .category-list {
+            max-height: 400px;
+            overflow-y: auto;
+            overflow-x: hidden;
+        }
+
+        .category-item {
+            padding: 12px;
+            border-radius: 8px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 8px;
+            transition: all 0.2s;
+            border: 1px solid transparent;
+        }
+
+        .category-item:hover {
+            background: #f5f5f7;
+        }
+
+        .category-item.active {
+            background: #e6f2ff;
+            color: #0078ff;
+            border-color: #cce5ff;
+        }
+
+        .category-icon {
+            width: 20px;
+            text-align: center;
+            color: #666;
+        }
+
+        .category-item.active .category-icon {
+            color: #0078ff;
+        }
+
+        .category-name {
+            flex: 1;
+            font-size: 14px;
+            font-weight: 500;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .category-count {
+            font-size: 12px;
+            color: #86868b;
+            background: #f5f5f7;
+            padding: 4px 8px;
+            border-radius: 12px;
+            min-width: 24px;
+            text-align: center;
+        }
+
+        .category-item.active .category-count {
+            background: #cce5ff;
+            color: #0078ff;
+        }
+
+        /* 搜索框 */
+        .search-box {
+            margin-bottom: 20px;
+            display: grid;
+            grid-template-columns: 1fr auto auto;
+            gap: 10px;
+        }
+
+        #search-input {
+            padding: 12px 16px;
+            border-radius: 10px;
+            border: 1px solid #e5e5e7;
+            font-size: 16px;
+            background: #f5f5f7;
+            transition: all 0.2s;
+        }
+
+        #search-input:focus {
+            outline: none;
+            border-color: #0078ff;
+            background: white;
+            box-shadow: 0 0 0 3px rgba(0,120,255,0.1);
+        }
+
+        #search-btn, #refresh-btn {
+            padding: 12px 20px;
+            border-radius: 10px;
+            border: none;
+            background: #0078ff;
+            color: white;
+            cursor: pointer;
+            font-size: 15px;
+            font-weight: 500;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.2s;
+            white-space: nowrap;
+        }
+
+        #refresh-btn {
+            background: #34c759;
+        }
+
+        #search-btn:hover {
+            background: #0056cc;
+        }
+
+        #refresh-btn:hover {
+            background: #30b453;
+        }
+
+        /* 音乐列表标题 */
+        .music-list-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 15px 0;
+            margin-bottom: 15px;
+            border-bottom: 2px solid #f0f0f0;
+        }
+
+        .list-title {
+            font-size: 20px;
+            font-weight: 600;
+            color: #1d1d1f;
+        }
+
+        .list-count {
+            font-size: 14px;
+            color: #86868b;
+            background: #f5f5f7;
+            padding: 6px 12px;
+            border-radius: 12px;
+        }
+
+        /* 音乐列表 */
+        .music-list {
+            margin-bottom: 25px;
+            max-height: 400px;
+            overflow-y: auto;
+            border-radius: 10px;
+            border: 1px solid #e5e5e7;
+        }
+
+        .music-item {
+            padding: 14px 16px;
+            border-bottom: 1px solid #f0f0f0;
+            cursor: pointer;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            transition: all 0.2s;
+        }
+
+        .music-item:last-child {
+            border-bottom: none;
+        }
+
+        .music-item:hover {
+            background: #f8f9fa;
+        }
+
+        .music-item.active {
+            background: #e6f2ff;
+            border-left: 4px solid #0078ff;
+        }
+
+        .music-info {
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            min-width: 0;
+        }
+
+        .music-name {
+            font-size: 16px;
+            font-weight: 500;
+            margin-bottom: 4px;
+            color: #1d1d1f;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .music-singer {
+            font-size: 14px;
+            color: #86868b;
+        }
+
+        .music-format {
+            font-size: 12px;
+            color: #0078ff;
+            background: #e6f2ff;
+            padding: 4px 10px;
+            border-radius: 12px;
+            font-weight: 500;
+            margin-left: 10px;
+        }
+
+        /* 当前播放歌曲信息 - 新增 */
+        .current-track-info {
+            text-align: center;
+            margin-bottom: 15px;
+            padding: 10px;
+            background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
+            border-radius: 10px;
+            border: 1px solid #dee2e6;
+        }
+
+        .current-track-name {
+            font-size: 16px;
+            font-weight: 600;
+            color: #1d1d1f;
+            margin-bottom: 4px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .current-track-singer {
+            font-size: 14px;
+            color: #86868b;
+        }
+
+        /* 播放器控件区域 - 固定在底部 */
+        .player-controls-container {
+            background: #f8f9fa;
+            border-top: 1px solid #e5e5e7;
+            padding: 20px;
+            margin-top: auto;
+            position: sticky;
+            bottom: 0;
+            z-index: 99;
+            box-shadow: 0 -2px 10px rgba(0,0,0,0.1);
+        }
+
+        .player-controls {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        /* 移动端当前播放歌曲信息 */
+        .mobile-track-info {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            margin-bottom: 10px;
+            padding: 0 10px;
+        }
+
+        .mobile-track-name {
+            font-size: 14px;
+            font-weight: 600;
+            color: #1d1d1f;
+            margin-bottom: 2px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 100%;
+            text-align: center;
+        }
+
+        .mobile-track-singer {
+            font-size: 12px;
+            color: #86868b;
+        }
+
+        .progress-container {
+            margin-bottom: 20px;
+        }
+
+        #progress-bar {
+            width: 100%;
+            height: 6px;
+            background: #e5e5e7;
+            border-radius: 3px;
+            cursor: pointer;
+            position: relative;
+            margin-bottom: 8px;
+        }
+
+        #progress-fill {
+            height: 100%;
+            background: #0078ff;
+            border-radius: 3px;
+            width: 0%;
+            transition: width 0.1s;
+        }
+
+        .time-display {
+            display: flex;
+            justify-content: space-between;
+            font-size: 13px;
+            color: #86868b;
+        }
+
+        .control-buttons {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+
+        .control-btn {
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            border: none;
+            background: white;
+            color: #1d1d1f;
+            font-size: 18px;
+            cursor: pointer;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            transition: all 0.2s;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+
+        .control-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+        }
+
+        .play-btn {
+            background: #0078ff;
+            color: white;
+            width: 60px;
+            height: 60px;
+        }
+
+        /* 播放模式按钮样式 */
+        .mode-btn {
+            width: 40px;
+            height: 40px;
+            font-size: 14px;
+            background: #f8f9fa;
+            border: 1px solid #e5e5e7;
+        }
+
+        .mode-btn.active {
+            background: #0078ff;
+            color: white;
+            border-color: #0078ff;
+        }
+
+        .mode-buttons {
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+
+        .volume-control {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            justify-content: center;
+        }
+
+        #volume-slider {
+            width: 100px;
+            height: 4px;
+            cursor: pointer;
+            background: #e5e5e7;
+            border-radius: 2px;
+            -webkit-appearance: none;
+        }
+
+        #volume-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #0078ff;
+            cursor: pointer;
+            border: 2px solid white;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+        }
+
+        /* 排行榜 */
+        .rank-title {
+            font-size: 18px;
+            margin-bottom: 20px;
+            font-weight: 600;
+            color: #1d1d1f;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .rank-list {
+            max-height: 450px;
+            overflow-y: auto;
+            border-radius: 10px;
+            border: 1px solid #e5e5e7;
+            overflow-x: hidden;
+        }
+
+        .rank-item {
+            display: flex;
+            align-items: center;
+            padding: 12px 16px;
+            border-bottom: 1px solid #f0f0f0;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .rank-item:hover {
+            background: #f8f9fa;
+        }
+
+        .rank-number {
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            background: #f5f5f7;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            margin-right: 12px;
+            font-size: 14px;
+            font-weight: 600;
+        }
+
+        .rank-number.top1 {
+            background: linear-gradient(135deg, #ffd700, #ffa500);
+            color: #000;
+        }
+
+        .rank-number.top2 {
+            background: linear-gradient(135deg, #c0c0c0, #a0a0a0);
+            color: #000;
+        }
+
+        .rank-number.top3 {
+            background: linear-gradient(135deg, #cd7f32, #b36721);
+            color: #000;
+        }
+
+        .rank-info {
+            flex: 1;
+        }
+
+        .play-count {
+            font-size: 12px;
+            color: #86868b;
+            margin-top: 2px;
+        }
+
+        /* ========== 移动端响应式设计 ========== */
+        @media (max-width: 1024px) {
+            body {
+                padding-top: 60px;
+                padding-bottom: 180px;
+            }
+
+            .container {
+                grid-template-columns: 1fr;
+                padding: 0;
+                gap: 0;
+                max-width: 100%;
+                margin: 0;
+                min-height: auto;
+            }
+
+            .mobile-header {
+                display: flex;
+                align-items: center;
+            }
+
+            .category-sidebar {
+                display: none;
+                border-radius: 0;
+                box-shadow: none;
+                position: static;
+                margin: 0;
+                padding-top: 20px;
+                padding-bottom: 20px;
+            }
+
+            .player-section {
+                border-radius: 0;
+                box-shadow: none;
+                padding: 15px;
+                width: 100%;
+                overflow-x: hidden;
+                min-height: calc(100vh - 240px);
+            }
+
+            .rank-section {
+                display: none;
+                border-radius: 0;
+                box-shadow: none;
+                position: static;
+                margin: 0;
+                padding: 20px 15px;
+                width: 100%;
+            }
+
+            .mobile-drawer {
+                display: block;
+                width: 85%;
+                max-width: 300px;
+                padding-bottom: 20px;
+            }
+
+            .mobile-drawer .category-sidebar,
+            .mobile-drawer .rank-section {
+                display: block;
+                width: 100%;
+            }
+
+            /* 移动端搜索框调整 - 按钮在搜索框后面 */
+            .search-box {
+                display: grid;
+                grid-template-columns: 1fr auto auto;
+                gap: 8px;
+                margin-bottom: 15px;
+                align-items: center;
+            }
+
+            #search-input {
+                font-size: 16px;
+                padding: 12px 14px;
+                width: 100%;
+                min-width: 0;
+            }
+
+            #search-btn, #refresh-btn {
+                padding: 12px 15px;
+                font-size: 14px;
+                white-space: nowrap;
+                min-width: 60px;
+            }
+
+            .music-list-header {
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 10px;
+                margin-top: 5px;
+            }
+
+            .list-title {
+                font-size: 18px;
+            }
+
+            .music-list {
+                max-height: calc(100vh - 380px);
+                margin-bottom: 20px;
+                width: 100%;
+                overflow-x: hidden;
+                margin-top: 5px;
+                padding-bottom: 10px;
+            }
+
+            /* 移动端播放控件优化 */
+            .player-controls-container {
+                position: fixed;
+                left: 0;
+                right: 0;
+                bottom: 0;
+                border-radius: 0;
+                padding: 12px 15px;
+                background: rgba(255, 255, 255, 0.95);
+                backdrop-filter: blur(10px);
+                -webkit-backdrop-filter: blur(10px);
+                z-index: 100;
+            }
+
+            .current-track-info {
+                display: none;
+            }
+
+            .mobile-track-info {
+                display: flex;
+                margin-bottom: 8px;
+            }
+
+            .mode-buttons {
+                margin-bottom: 8px;
+                gap: 8px;
+            }
+
+            .mode-btn {
+                width: 32px;
+                height: 32px;
+                font-size: 11px;
+            }
+
+            .progress-container {
+                margin-bottom: 12px;
+            }
+
+            #progress-bar {
+                height: 4px;
+                margin-bottom: 6px;
+            }
+
+            .time-display {
+                font-size: 11px;
+            }
+
+            .control-buttons {
+                gap: 8px;
+                margin-bottom: 12px;
+            }
+
+            .control-btn {
+                width: 40px;
+                height: 40px;
+                font-size: 14px;
+            }
+
+            .play-btn {
+                width: 48px;
+                height: 48px;
+            }
+
+            .volume-control {
+                gap: 8px;
+            }
+
+            #volume-slider {
+                width: 80px;
+            }
+
+            .mobile-track-name {
+                font-size: 13px;
+                margin-bottom: 1px;
+            }
+
+            .mobile-track-singer {
+                font-size: 11px;
+            }
+
+            .container {
+                min-height: auto;
+                padding-bottom: 60px;
+            }
+        }
+
+        @media (max-width: 480px) {
+            body {
+                padding-top: 50px;
+                padding-bottom: 120px;
+            }
+
+            .mobile-header {
+                padding: 10px;
+            }
+
+            .mobile-title {
+                font-size: 16px;
+            }
+
+            .quick-actions {
+                flex-direction: column;
+            }
+
+            .action-btn {
+                width: 100%;
+                justify-content: center;
+            }
+
+            /* 小屏幕搜索框调整 */
+            .search-box {
+                grid-template-columns: 1fr auto auto;
+                gap: 6px;
+            }
+
+            #search-input {
+                padding: 10px 12px;
+                font-size: 15px;
+            }
+
+            #search-btn, #refresh-btn {
+                padding: 10px 12px;
+                font-size: 13px;
+                min-width: 55px;
+            }
+
+            .music-item {
+                padding: 12px;
+            }
+
+            .music-name {
+                font-size: 15px;
+            }
+
+            .music-singer {
+                font-size: 13px;
+            }
+
+            /* 小屏幕播放控件优化 */
+            .player-controls-container {
+                padding: 10px 12px;
+            }
+
+            .control-btn {
+                width: 36px;
+                height: 36px;
+                font-size: 13px;
+            }
+
+            .play-btn {
+                width: 42px;
+                height: 42px;
+            }
+
+            .mode-btn {
+                width: 30px;
+                height: 30px;
+                font-size: 10px;
+            }
+
+            .mobile-track-name {
+                font-size: 12px;
+            }
+
+            .mobile-track-singer {
+                font-size: 10px;
+            }
+        }
+
+        /* 超小屏幕设备（iPhone SE等） */
+        @media (max-width: 375px) {
+            body {
+                padding-bottom: 110px;
+            }
+
+            .player-controls-container {
+                padding: 8px 10px;
+            }
+
+            .control-buttons {
+                gap: 6px;
+                margin-bottom: 10px;
+            }
+
+            .control-btn {
+                width: 34px;
+                height: 34px;
+                font-size: 12px;
+            }
+
+            .play-btn {
+                width: 38px;
+                height: 38px;
+            }
+
+            .mode-buttons {
+                gap: 6px;
+                margin-bottom: 6px;
+            }
+
+            .mode-btn {
+                width: 28px;
+                height: 28px;
+            }
+
+            .progress-container {
+                margin-bottom: 8px;
+            }
+
+            #progress-bar {
+                height: 3px;
+            }
+
+            .time-display {
+                font-size: 10px;
+            }
+
+            #volume-slider {
+                width: 70px;
+            }
+
+            .mobile-drawer {
+                width: 90%;
+            }
+        }
+
+        /* 横屏模式优化 */
+        @media (max-height: 500px) and (orientation: landscape) {
+            .player-controls-container {
+                padding: 6px 8px;
+            }
+
+            body {
+                padding-bottom: 100px;
+            }
+
+            .control-buttons {
+                margin-bottom: 8px;
+            }
+
+            .mode-buttons {
+                margin-bottom: 6px;
+            }
+
+            .music-list {
+                max-height: calc(100vh - 280px);
+            }
+        }
+
+        /* 滚动条美化 */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 3px;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #c1c1c1;
+            border-radius: 3px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #a8a8a8;
+        }
+
+        /* 加载动画 */
+        .loading {
+            text-align: center;
+            padding: 40px 20px;
+            color: #86868b;
+            font-size: 15px;
+        }
+
+        .loading i {
+            margin-right: 8px;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        /* 状态提示 */
+        .status-message {
+            text-align: center;
+            padding: 12px;
+            font-size: 14px;
+            border-radius: 8px;
+            margin-bottom: 15px;
+            display: none;
+            animation: slideIn 0.3s ease;
+        }
+
+        @keyframes slideIn {
+            from { opacity: 0; transform: translateY(-10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .status-success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+
+        .status-error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+
+        .status-info {
+            background: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+
+        /* 修复移动端溢出 */
+        html, body {
+            max-width: 100%;
+            overflow-x: hidden;
+        }
+
+        /* 分类标签样式 */
+        .music-category {
+            font-size: 11px;
+            color: #fff;
+            padding: 2px 6px;
+            border-radius: 10px;
+            margin-left: 8px;
+            font-weight: 500;
+        }
+
+        .category-dj {
+            background: linear-gradient(135deg, #ff6b6b, #ee5a52);
+        }
+
+        .category-new {
+            background: linear-gradient(135deg, #34c759, #30b453);
+        }
+
+        .category-mix {
+            background: linear-gradient(135deg, #0078ff, #0056cc);
+        }
+
+        /* 初始化时的时间显示 */
+        .time-initial {
+            color: #86868b;
+        }
+    </style>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body>
+    <!-- 移动端顶部导航栏 -->
+    <div class="mobile-header">
+        <div class="mobile-title">
+            <i class="fas fa-music"></i>
+            <span>音乐播放器</span>
+        </div>
+        <button class="mobile-nav-toggle" id="navToggle">
+            <i class="fas fa-bars"></i>
+        </button>
+    </div>
+
+    <!-- 移动端菜单抽屉 -->
+    <div class="mobile-drawer" id="mobileDrawer">
+        <div class="category-sidebar">
+            <div class="category-title">
+                <i class="fas fa-filter"></i> 分类浏览
+            </div>
+
+            <div class="quick-actions">
+                <button class="action-btn active" id="all-songs-btn" title="显示所有歌曲">
+                    <i class="fas fa-music"></i> 全部
+                </button>
+                <button class="action-btn" id="recent-btn" title="最近播放">
+                    <i class="fas fa-history"></i> 最近
+                </button>
+                <button class="action-btn" id="favorites-btn" title="我的收藏">
+                    <i class="fas fa-heart"></i> 收藏
+                </button>
+                <button class="action-btn" id="dj-btn" title="DJ音乐">
+                    <i class="fas fa-headphones"></i> DJ
+                </button>
+                <button class="action-btn" id="new-btn" title="新歌榜">
+                    <i class="fas fa-fire"></i> 新歌榜
+                </button>
+            </div>
+
+            <div class="category-list" id="category-list">
+                <div class="loading"><i class="fas fa-spinner fa-spin"></i> 加载分类中...</div>
+            </div>
+        </div>
+
+        <div class="rank-section" style="border-top: 1px solid #e5e5e7; margin-top: 20px; padding: 20px;">
+            <div class="rank-title">
+                <i class="fas fa-trophy"></i> 播放排行榜
+            </div>
+            <div class="rank-list" id="rank-list-mobile">
+                <div class="loading"><i class="fas fa-spinner fa-spin"></i> 正在加载排行榜...</div>
+            </div>
+        </div>
+    </div>
+    <div class="drawer-overlay" id="drawerOverlay"></div>
+
+    <!-- 主容器 -->
+    <div class="container">
+        <!-- 桌面端左侧分类侧边栏 -->
+        <div class="category-sidebar" id="desktopCategory">
+            <div class="category-title">
+                <i class="fas fa-filter"></i> 分类浏览
+            </div>
+
+            <div class="quick-actions">
+                <button class="action-btn active" id="all-songs-btn-desktop" title="显示所有歌曲">
+                    <i class="fas fa-music"></i> 全部
+                </button>
+                <button class="action-btn" id="recent-btn-desktop" title="最近播放">
+                    <i class="fas fa-history"></i> 最近
+                </button>
+                <button class="action-btn" id="favorites-btn-desktop" title="我的收藏">
+                    <i class="fas fa-heart"></i> 收藏
+                </button>
+                <button class="action-btn" id="dj-btn-desktop" title="DJ音乐">
+                    <i class="fas fa-headphones"></i> DJ
+                </button>
+                <button class="action-btn" id="new-btn-desktop" title="新歌榜">
+                    <i class="fas fa-fire"></i> 新歌榜
+                </button>
+            </div>
+
+            <div class="category-list" id="category-list-desktop">
+                <div class="loading"><i class="fas fa-spinner fa-spin"></i> 加载分类中...</div>
+            </div>
+        </div>
+
+        <!-- 播放器主区域 -->
+        <div class="player-section">
+            <!-- 搜索框 -->
+            <div class="search-box">
+                <input type="text" id="search-input" placeholder="搜索歌曲/歌手..." autocomplete="off">
+                <button id="search-btn"><i class="fas fa-search"></i> 搜索</button>
+                <button id="refresh-btn" title="刷新音乐列表"><i class="fas fa-sync-alt"></i> 刷新</button>
+            </div>
+
+            <!-- 状态提示 -->
+            <div id="status-message" class="status-message" style="display: none;"></div>
+
+            <!-- 音乐列表标题 -->
+            <div class="music-list-header">
+                <div class="list-title" id="list-title">全部音乐</div>
+                <div class="list-count" id="list-count">0 首歌曲</div>
+            </div>
+
+            <!-- 音乐列表 -->
+            <div class="music-list" id="music-list">
+                <div class="loading"><i class="fas fa-spinner fa-spin"></i> 正在加载音乐列表...</div>
+            </div>
+        </div>
+
+        <!-- 桌面端右侧排行榜 -->
+        <div class="rank-section" id="desktopRank">
+            <div class="rank-title">
+                <i class="fas fa-trophy"></i> 播放排行榜
+            </div>
+            <div class="rank-list" id="rank-list-desktop">
+                <div class="loading"><i class="fas fa-spinner fa-spin"></i> 正在加载排行榜...</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 播放器控件区域 -->
+    <div class="player-controls-container">
+        <div class="player-controls">
+            <!-- 当前播放歌曲信息（桌面端） -->
+            <div class="current-track-info" id="current-track-info">
+                <div class="current-track-name" id="current-track-name">未选择歌曲</div>
+                <div class="current-track-singer" id="current-track-singer">点击上方列表选择歌曲</div>
+            </div>
+
+            <!-- 移动端当前播放歌曲信息 -->
+            <div class="mobile-track-info" id="mobile-track-info">
+                <div class="mobile-track-name" id="mobile-track-name">未选择歌曲</div>
+                <div class="mobile-track-singer" id="mobile-track-singer">点击列表选择歌曲</div>
+            </div>
+
+            <!-- 播放模式控制 -->
+            <div class="mode-buttons">
+                <button class="control-btn mode-btn active" id="mode-sequence" title="顺序播放">
+                    <i class="fas fa-list-ol"></i>
+                </button>
+                <button class="control-btn mode-btn" id="mode-random" title="随机播放">
+                    <i class="fas fa-random"></i>
+                </button>
+                <button class="control-btn mode-btn" id="mode-loop" title="单曲循环">
+                    <i class="fas fa-redo"></i>
+                </button>
+            </div>
+
+            <div class="progress-container">
+                <div id="progress-bar">
+                    <div id="progress-fill"></div>
+                </div>
+                <div class="time-display">
+                    <span id="current-time" class="time-initial">00:00</span>
+                    <span id="total-time" class="time-initial">00:00</span>
+                </div>
+            </div>
+
+            <div class="control-buttons">
+                <button class="control-btn" id="prev-btn"><i class="fas fa-step-backward"></i></button>
+                <button class="control-btn play-btn" id="play-btn"><i class="fas fa-play"></i></button>
+                <button class="control-btn" id="next-btn"><i class="fas fa-step-forward"></i></button>
+            </div>
+
+            <div class="volume-control">
+                <i class="fas fa-volume-up"></i>
+                <input type="range" id="volume-slider" min="0" max="1" step="0.01" value="0.8">
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==================== 工具函数模块 ====================
+        const utils = {
+            // 防抖函数
+            debounce(func, wait) {
+                let timeout;
+                return function executedFunction(...args) {
+                    const later = () => {
+                        clearTimeout(timeout);
+                        func.apply(this, args);
+                    };
+                    clearTimeout(timeout);
+                    timeout = setTimeout(later, wait);
+                };
+            },
+
+            // 节流函数
+            throttle(func, limit) {
+                let inThrottle;
+                return function() {
+                    const args = arguments;
+                    const context = this;
+                    if (!inThrottle) {
+                        func.apply(context, args);
+                        inThrottle = true;
+                        setTimeout(() => inThrottle = false, limit);
+                    }
+                };
+            },
+
+            // 时间格式化
+            formatTime(seconds) {
+                if (isNaN(seconds) || seconds === 0) return "00:00";
+                const mins = Math.floor(seconds / 60);
+                const secs = Math.floor(seconds % 60);
+                return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+            },
+
+            // 安全设置文本内容（防XSS）
+            safeSetText(element, text) {
+                if (element) {
+                    element.textContent = text;
+                }
+            },
+
+            // 输入验证
+            sanitizeInput(input, maxLength = 100) {
+                if (typeof input !== 'string') return '';
+                return input
+                    .replace(/[<>]/g, '')
+                    .trim()
+                    .slice(0, maxLength);
+            },
+
+            // 调试日志
+            debugLog(name, data) {
+                if (window.DEBUG) {
+                    console.log(`[${name}]`, data);
+                }
+            }
+        };
+
+        // ==================== 存储模块 ====================
+        const storage = {
+            // 获取最近播放
+            getRecentPlayed() {
+                try {
+                    const data = localStorage.getItem('recentPlayed');
+                    return data ? JSON.parse(data) : [];
+                } catch (e) {
+                    console.error('读取最近播放失败:', e);
+                    return [];
+                }
+            },
+
+            // 保存最近播放
+            saveRecentPlayed(list) {
+                try {
+                    localStorage.setItem('recentPlayed', JSON.stringify(list.slice(0, 50)));
+                } catch (e) {
+                    console.error('保存最近播放失败:', e);
+                }
+            },
+
+            // 获取收藏列表
+            getFavorites() {
+                try {
+                    const data = localStorage.getItem('favoriteSongs');
+                    return data ? JSON.parse(data) : [];
+                } catch (e) {
+                    console.error('读取收藏列表失败:', e);
+                    return [];
+                }
+            },
+
+            // 保存收藏列表
+            saveFavorites(list) {
+                try {
+                    localStorage.setItem('favoriteSongs', JSON.stringify(list));
+                } catch (e) {
+                    console.error('保存收藏列表失败:', e);
+                }
+            },
+
+            // 获取播放次数
+            getPlayCount(filename) {
+                try {
+                    return parseInt(localStorage.getItem(`playCount_${filename}`)) || 0;
+                } catch (e) {
+                    return 0;
+                }
+            },
+
+            // 保存播放次数
+            savePlayCount(filename, count) {
+                try {
+                    localStorage.setItem(`playCount_${filename}`, count.toString());
+                } catch (e) {
+                    console.error('保存播放次数失败:', e);
+                }
+            }
+        };
+
+        // ==================== 事件总线 ====================
+        const eventBus = {
+            events: {},
+
+            on(event, callback) {
+                if (!this.events[event]) this.events[event] = [];
+                this.events[event].push(callback);
+            },
+
+            off(event, callback) {
+                if (!this.events[event]) return;
+                this.events[event] = this.events[event].filter(cb => cb !== callback);
+            },
+
+            emit(event, data) {
+                (this.events[event] || []).forEach(callback => {
+                    try {
+                        callback(data);
+                    } catch (e) {
+                        console.error(`事件处理错误 ${event}:`, e);
+                    }
+                });
+            }
+        };
+
+        // ==================== 播放器核心模块 ====================
+        class MusicPlayer {
+            constructor() {
+                this.audio = new Audio();
+                this.isPlaying = false;
+                this.currentTime = 0;
+                this.duration = 0;
+                this.volume = 0.8;
+                this.isSeeking = false;
+                this.initAudioEvents();
+            }
+
+            initAudioEvents() {
+                this.audio.addEventListener('timeupdate', () => {
+                    if (!this.isSeeking && this.audio.duration && !isNaN(this.audio.duration)) {
+                        this.currentTime = this.audio.currentTime;
+                        this.duration = this.audio.duration;
+                        const progress = this.duration ? (this.currentTime / this.duration) * 100 : 0;
+
+                        eventBus.emit('timeupdate', {
+                            currentTime: this.currentTime,
+                            duration: this.duration,
+                            progress: progress
+                        });
+                    }
+                });
+
+                this.audio.addEventListener('loadedmetadata', () => {
+                    if (this.audio.duration && !isNaN(this.audio.duration)) {
+                        this.duration = this.audio.duration;
+                        utils.debugLog('loadedmetadata', { duration: this.duration });
+                        eventBus.emit('durationchange', this.duration);
+                    }
+                });
+
+                this.audio.addEventListener('ended', () => {
+                    eventBus.emit('ended');
+                });
+
+                this.audio.addEventListener('error', (e) => {
+                    console.error('音频错误:', this.audio.error);
+                    eventBus.emit('error', new Error(`播放错误: ${e.message}`));
+                });
+
+                this.audio.addEventListener('seeked', () => {
+                    this.isSeeking = false;
+                    utils.debugLog('seeked', { currentTime: this.audio.currentTime });
+                });
+            }
+
+            load(src) {
+                if (this.audio.src !== src) {
+                    this.isSeeking = false;
+                    this.audio.src = src;
+                    this.audio.load();
+                    utils.debugLog('load', { src });
+                }
+            }
+
+            play() {
+                return this.audio.play().then(() => {
+                    this.isPlaying = true;
+                    eventBus.emit('play');
+                    return true;
+                }).catch(error => {
+                    this.isPlaying = false;
+                    eventBus.emit('error', error);
+                    return false;
+                });
+            }
+
+            pause() {
+                this.audio.pause();
+                this.isPlaying = false;
+                eventBus.emit('pause');
+            }
+
+            seek(percent) {
+                if (!isNaN(percent) && this.audio.duration && !isNaN(this.audio.duration)) {
+                    this.isSeeking = true;
+                    const time = Math.max(0, Math.min(this.audio.duration, percent * this.audio.duration));
+                    this.audio.currentTime = time;
+                    this.currentTime = time;
+
+                    // 立即更新UI
+                    const progress = this.audio.duration ? (time / this.audio.duration) * 100 : 0;
+                    eventBus.emit('timeupdate', {
+                        currentTime: time,
+                        duration: this.audio.duration,
+                        progress: progress
+                    });
+
+                    utils.debugLog('seek', { percent, time, duration: this.audio.duration });
+                }
+            }
+
+            setVolume(level) {
+                const volume = Math.max(0, Math.min(1, parseFloat(level)));
+                this.audio.volume = volume;
+                this.volume = volume;
+            }
+
+            getVolume() {
+                return this.audio.volume;
+            }
+
+            destroy() {
+                this.pause();
+                this.audio.src = '';
+                this.audio.remove();
+            }
+        }
+
+        // ==================== 音乐管理器模块 ====================
+        class MusicManager {
+            constructor() {
+                this.library = [];
+                this.filteredMusic = [];
+                this.currentIndex = 0;
+                this.categories = {
+                    singers: {},
+                    letters: {},
+                    dj: [],
+                    new: [],
+                    recent: storage.getRecentPlayed(),
+                    favorites: storage.getFavorites()
+                };
+                this.currentCategory = 'all';
+                this.filters = { singer: '', letter: '', search: '' };
+                this.playMode = 'sequence';
+                this.shuffledIndexes = [];
+                this.rankCache = null;
+                this.rankCacheTime = 0;
+                this.CACHE_DURATION = 30000; // 30秒缓存
+            }
+
+            // 加载音乐数据
+            async loadMusicData() {
+                try {
+                    const response = await fetch('/music.json');
+                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+                    const data = await response.json();
+                    this.library = data.map(music => ({
+                        ...music,
+                        playCount: storage.getPlayCount(music.filename)
+                    }));
+
+                    this.initCategories();
+                    this.filteredMusic = [...this.library];
+
+                    eventBus.emit('musicLoaded', this.library.length);
+                    return true;
+                } catch (error) {
+                    console.warn('使用模拟数据:', error.message);
+                    this.loadMockData();
+                    eventBus.emit('musicLoaded', this.library.length);
+                    return false;
+                }
+            }
+
+            // 加载模拟数据
+            loadMockData() {
+                const mockMusic = [
+                    { name: "你知道我的迷惘", singer: "BEYOND", filename: "beyond_01.flac", url: "/music/beyond_01.flac", category: "新歌榜" },
+                    { name: "再见理想", singer: "BEYOND", filename: "beyond_02.flac", url: "/music/beyond_02.flac", category: "" },
+                    { name: "真的爱你", singer: "BEYOND", filename: "beyond_10.flac", url: "/music/beyond_10.flac", category: "" }
+                ];
+
+                this.library = mockMusic.map(music => ({
+                    ...music,
+                    playCount: storage.getPlayCount(music.filename)
+                }));
+
+                this.initCategories();
+                this.filteredMusic = [...this.library];
+            }
+
+            // 初始化分类
+            initCategories() {
+                this.categories = {
+                    singers: {},
+                    letters: {},
+                    dj: [],
+                    new: [],
+                    recent: storage.getRecentPlayed(),
+                    favorites: storage.getFavorites()
+                };
+
+                this.library.forEach(music => {
+                    // 歌手分类
+                    const singer = music.singer || '未知歌手';
+                    if (!this.categories.singers[singer]) {
+                        this.categories.singers[singer] = [];
+                    }
+                    this.categories.singers[singer].push(music);
+
+                    // 字母分类
+                    const firstLetter = music.name.charAt(0).toUpperCase();
+                    const letter = /[A-Z]/.test(firstLetter) ? firstLetter : '#';
+                    if (!this.categories.letters[letter]) {
+                        this.categories.letters[letter] = [];
+                    }
+                    this.categories.letters[letter].push(music);
+
+                    // 特殊分类
+                    if (music.category) {
+                        if (music.category.includes('DJ')) {
+                            this.categories.dj.push(music);
+                        }
+                        if (music.category.includes('新歌榜')) {
+                            this.categories.new.push(music);
+                        }
+                    }
+                });
+            }
+
+            // 应用过滤器
+            applyFilters() {
+                let result = [...this.library];
+
+                switch (this.currentCategory) {
+                    case 'recent':
+                        result = this.categories.recent
+                            .map(filename => this.library.find(m => m.filename === filename))
+                            .filter(Boolean);
+                        break;
+                    case 'favorites':
+                        result = this.categories.favorites
+                            .map(filename => this.library.find(m => m.filename === filename))
+                            .filter(Boolean);
+                        break;
+                    case 'singer':
+                        if (this.filters.singer) {
+                            result = this.categories.singers[this.filters.singer] || [];
+                        }
+                        break;
+                    case 'dj':
+                        result = this.categories.dj;
+                        break;
+                    case 'new':
+                        result = this.categories.new;
+                        break;
+                }
+
+                if (this.filters.search) {
+                    const keyword = this.filters.search.toLowerCase();
+                    result = result.filter(music =>
+                        music.name.toLowerCase().includes(keyword) ||
+                        music.singer.toLowerCase().includes(keyword)
+                    );
+                }
+
+                this.filteredMusic = result;
+                this.currentIndex = Math.min(this.currentIndex, Math.max(0, result.length - 1));
+
+                if (this.playMode === 'random') {
+                    this.generateShuffledIndexes();
+                }
+
+                eventBus.emit('filterChanged', {
+                    list: this.filteredMusic,
+                    category: this.currentCategory,
+                    filters: this.filters
+                });
+
+                return this.filteredMusic;
+            }
+
+            // 获取排行榜数据（带缓存）
+            getRankList() {
+                const now = Date.now();
+                if (!this.rankCache || (now - this.rankCacheTime) > this.CACHE_DURATION) {
+                    this.rankCache = [...this.library]
+                        .sort((a, b) => b.playCount - a.playCount)
+                        .slice(0, 10);
+                    this.rankCacheTime = now;
+                }
+                return this.rankCache;
+            }
+
+            // 更新播放次数
+            updatePlayCount(filename) {
+                const music = this.library.find(m => m.filename === filename);
+                if (music) {
+                    music.playCount = (music.playCount || 0) + 1;
+                    storage.savePlayCount(filename, music.playCount);
+                    this.rankCache = null; // 清除缓存
+                    eventBus.emit('playCountUpdated', { filename, count: music.playCount });
+                }
+            }
+
+            // 切换收藏状态
+            toggleFavorite(filename) {
+                const index = this.categories.favorites.indexOf(filename);
+                if (index === -1) {
+                    this.categories.favorites.push(filename);
+                    eventBus.emit('favoriteAdded', filename);
+                } else {
+                    this.categories.favorites.splice(index, 1);
+                    eventBus.emit('favoriteRemoved', filename);
+                }
+                storage.saveFavorites(this.categories.favorites);
+
+                // 重新渲染当前列表以更新收藏状态
+                eventBus.emit('filterChanged', {
+                    list: this.filteredMusic,
+                    category: this.currentCategory,
+                    filters: this.filters
+                });
+            }
+
+            // 添加最近播放
+            addRecentPlayed(filename) {
+                const index = this.categories.recent.indexOf(filename);
+                if (index !== -1) this.categories.recent.splice(index, 1);
+                this.categories.recent.unshift(filename);
+                if (this.categories.recent.length > 50) {
+                    this.categories.recent = this.categories.recent.slice(0, 50);
+                }
+                storage.saveRecentPlayed(this.categories.recent);
+            }
+
+            // 生成随机播放索引
+            generateShuffledIndexes() {
+                if (this.filteredMusic.length === 0) return;
+
+                this.shuffledIndexes = Array.from(
+                    { length: this.filteredMusic.length },
+                    (_, i) => i
+                );
+
+                // Fisher-Yates洗牌算法
+                for (let i = this.shuffledIndexes.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [this.shuffledIndexes[i], this.shuffledIndexes[j]] = [this.shuffledIndexes[j], this.shuffledIndexes[i]];
+                }
+            }
+
+            // 获取下一曲索引
+            getNextIndex() {
+                if (this.filteredMusic.length === 0) return 0;
+
+                switch (this.playMode) {
+                    case 'random':
+                        if (this.shuffledIndexes.length === 0 ||
+                            this.shuffledIndexes.length !== this.filteredMusic.length) {
+                            this.generateShuffledIndexes();
+                        }
+                        const currentIndexInShuffled = this.shuffledIndexes.indexOf(this.currentIndex);
+                        const nextIndexInShuffled = (currentIndexInShuffled + 1) % this.shuffledIndexes.length;
+                        return this.shuffledIndexes[nextIndexInShuffled];
+
+                    case 'loop':
+                        return this.currentIndex;
+
+                    default: // sequence
+                        return (this.currentIndex + 1) % this.filteredMusic.length;
+                }
+            }
+
+            // 获取上一曲索引
+            getPrevIndex() {
+                if (this.filteredMusic.length === 0) return 0;
+
+                switch (this.playMode) {
+                    case 'random':
+                        if (this.shuffledIndexes.length === 0) {
+                            this.generateShuffledIndexes();
+                        }
+                        const currentIndexInShuffled = this.shuffledIndexes.indexOf(this.currentIndex);
+                        const prevIndexInShuffled = (currentIndexInShuffled - 1 + this.shuffledIndexes.length) % this.shuffledIndexes.length;
+                        return this.shuffledIndexes[prevIndexInShuffled];
+
+                    case 'loop':
+                        return this.currentIndex;
+
+                    default: // sequence
+                        return (this.currentIndex - 1 + this.filteredMusic.length) % this.filteredMusic.length;
+                }
+            }
+
+            // 获取当前音乐
+            getCurrentMusic() {
+                return this.filteredMusic[this.currentIndex];
+            }
+        }
+
+        // ==================== UI管理器模块 ====================
+        class UIManager {
+            constructor() {
+                this.cachedElements = {};
+                this.currentTrack = null;
+                this.loadingStates = new Set();
+                this.statusTimeout = null;
+            }
+
+            // 获取元素（带缓存）
+            getElement(selector) {
+                if (!this.cachedElements[selector]) {
+                    this.cachedElements[selector] = document.querySelector(selector);
+                }
+                return this.cachedElements[selector];
+            }
+
+            getAllElements(selector) {
+                const key = selector + '_all';
+                if (!this.cachedElements[key]) {
+                    this.cachedElements[key] = document.querySelectorAll(selector);
+                }
+                return this.cachedElements[key];
+            }
+
+            // 显示状态消息
+            showStatus(message, type = 'info', duration = 3000) {
+                const statusEl = this.getElement('#status-message');
+                if (!statusEl) return;
+
+                statusEl.textContent = message;
+                statusEl.className = `status-message status-${type}`;
+                statusEl.style.display = 'block';
+
+                clearTimeout(this.statusTimeout);
+                this.statusTimeout = setTimeout(() => {
+                    statusEl.style.display = 'none';
+                }, duration);
+            }
+
+            // 设置加载状态
+            setLoading(id, isLoading) {
+                if (isLoading) {
+                    this.loadingStates.add(id);
+                } else {
+                    this.loadingStates.delete(id);
+                }
+
+                // 可以在这里添加全局加载指示器
+                if (this.loadingStates.size > 0) {
+                    document.body.classList.add('loading');
+                } else {
+                    document.body.classList.remove('loading');
+                }
+            }
+
+            // 渲染音乐列表
+            renderMusicList(musics, currentIndex = 0) {
+                const listEl = this.getElement('#music-list');
+                if (!listEl) return;
+
+                if (!musics || musics.length === 0) {
+                    listEl.innerHTML = `
+                        <div style="text-align:center; padding:40px 20px; color:#999">
+                            <i class="fas fa-music" style="font-size:40px; margin-bottom:10px; opacity:0.3;"></i>
+                            <div>暂无音乐</div>
+                        </div>
+                    `;
+                    return;
+                }
+
+                // 使用DocumentFragment提高性能
+                const fragment = document.createDocumentFragment();
+
+                musics.forEach((music, index) => {
+                    const isFavorite = musicManager.categories.favorites.includes(music.filename);
+                    const item = this.createMusicItem(music, index, currentIndex, isFavorite);
+                    fragment.appendChild(item);
+                });
+
+                listEl.innerHTML = '';
+                listEl.appendChild(fragment);
+            }
+
+            // 创建音乐列表项
+            createMusicItem(music, index, currentIndex, isFavorite) {
+                const item = document.createElement('div');
+                item.className = `music-item ${index === currentIndex ? 'active' : ''}`;
+                item.dataset.index = index;
+
+                // 根据category字段添加分类标签
+                let categoryTag = '';
+                if (music.category) {
+                    if (music.category === 'DJ') {
+                        categoryTag = '<span class="music-category category-dj">DJ</span>';
+                    } else if (music.category === '新歌榜') {
+                        categoryTag = '<span class="music-category category-new">新歌榜</span>';
+                    } else if (music.category.includes('DJ') && music.category.includes('新歌榜')) {
+                        categoryTag = '<span class="music-category category-mix">DJ·新歌榜</span>';
+                    }
+                }
+
+                item.innerHTML = `
+                    <div class="music-info">
+                        <div class="music-name">${this.escapeHtml(music.name)} ${categoryTag}</div>
+                        <div class="music-singer">${this.escapeHtml(music.singer)}</div>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 10px;">
+                        <div class="music-format">FLAC</div>
+                        <i class="fas fa-heart"
+                           style="color: ${isFavorite ? '#ff4757' : '#ccc'};"
+                           title="${isFavorite ? '取消收藏' : '添加到收藏'}">
+                        </i>
+                    </div>
+                `;
+
+                // 点击播放
+                item.addEventListener('click', (e) => {
+                    if (!e.target.classList.contains('fa-heart') &&
+                        !e.target.classList.contains('music-category')) {
+                        eventBus.emit('playMusic', {
+                            index,
+                            music
+                        });
+                    }
+                });
+
+                // 收藏按钮
+                const heartBtn = item.querySelector('.fa-heart');
+                heartBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    eventBus.emit('toggleFavorite', music.filename);
+                });
+
+                return item;
+            }
+
+            // 渲染排行榜
+            renderRankList() {
+                const rankData = musicManager.getRankList();
+                const desktopEl = this.getElement('#rank-list-desktop');
+                const mobileEl = this.getElement('#rank-list-mobile');
+
+                [desktopEl, mobileEl].forEach((container, index) => {
+                    if (!container) return;
+
+                    if (!rankData || rankData.length === 0) {
+                        container.innerHTML = '<div style="text-align:center; padding:20px; color:#999">暂无播放数据</div>';
+                        return;
+                    }
+
+                    const fragment = document.createDocumentFragment();
+
+                    rankData.forEach((music, rankIndex) => {
+                        const item = this.createRankItem(music, rankIndex);
+                        fragment.appendChild(item);
+                    });
+
+                    container.innerHTML = '';
+                    container.appendChild(fragment);
+                });
+            }
+
+            // 创建排行榜项
+            createRankItem(music, rankIndex) {
+                const item = document.createElement('div');
+                item.className = 'rank-item';
+                item.innerHTML = `
+                    <div class="rank-number ${rankIndex < 3 ? `top${rankIndex+1}` : ''}">${rankIndex + 1}</div>
+                    <div class="rank-info">
+                        <div class="music-name">${this.escapeHtml(music.name)}</div>
+                        <div class="music-singer">${this.escapeHtml(music.singer)}</div>
+                        <div class="play-count">播放: ${music.playCount || 0}</div>
+                    </div>
+                `;
+
+                item.addEventListener('click', () => {
+                    eventBus.emit('playFromRank', {
+                        music,
+                        rank: rankIndex + 1
+                    });
+                });
+
+                return item;
+            }
+
+            // 渲染分类列表
+            renderCategories() {
+                const desktopList = this.getElement('#category-list-desktop');
+                const mobileList = this.getElement('#mobileDrawer .category-list');
+
+                if (!desktopList || !mobileList) return;
+
+                // 按歌手数量排序
+                const sortedSingers = Object.keys(musicManager.categories.singers)
+                    .sort((a, b) => musicManager.categories.singers[b].length - musicManager.categories.singers[a].length);
+
+                // 渲染到两个列表
+                [desktopList, mobileList].forEach(list => {
+                    const fragment = document.createDocumentFragment();
+
+                    sortedSingers.forEach(singer => {
+                        const count = musicManager.categories.singers[singer].length;
+                        const item = this.createCategoryItem(singer, count);
+                        fragment.appendChild(item);
+                    });
+
+                    list.innerHTML = '';
+                    list.appendChild(fragment);
+                });
+            }
+
+            // 创建分类项
+            createCategoryItem(singer, count) {
+                const item = document.createElement('div');
+                item.className = 'category-item';
+                item.dataset.type = 'singer';
+                item.dataset.value = singer;
+                item.innerHTML = `
+                    <div class="category-icon"><i class="fas fa-user"></i></div>
+                    <div class="category-name">${this.escapeHtml(singer)}</div>
+                    <div class="category-count">${count}</div>
+                `;
+
+                item.addEventListener('click', () => {
+                    eventBus.emit('selectCategory', {
+                        type: 'singer',
+                        value: singer
+                    });
+                });
+
+                return item;
+            }
+
+            // 更新当前播放信息
+            updateTrackInfo(music) {
+                this.currentTrack = music;
+
+                utils.safeSetText(this.getElement('#current-track-name'), music?.name || '未选择歌曲');
+                utils.safeSetText(this.getElement('#current-track-singer'), music?.singer || '点击上方列表选择歌曲');
+                utils.safeSetText(this.getElement('#mobile-track-name'), music?.name || '未选择歌曲');
+                utils.safeSetText(this.getElement('#mobile-track-singer'), music?.singer || '点击列表选择歌曲');
+
+                // 更新音乐列表高亮
+                this.updateMusicListHighlight(musicManager.currentIndex);
+            }
+
+            // 更新音乐列表高亮状态
+            updateMusicListHighlight(currentIndex) {
+                const items = this.getAllElements('.music-item');
+                items.forEach((item, index) => {
+                    const isActive = parseInt(item.dataset.index) === currentIndex;
+                    item.classList.toggle('active', isActive);
+
+                    // 更新收藏按钮颜色
+                    const heartIcon = item.querySelector('.fa-heart');
+                    if (heartIcon && musicManager.filteredMusic[index]) {
+                        const isFavorite = musicManager.categories.favorites.includes(musicManager.filteredMusic[index].filename);
+                        heartIcon.style.color = isFavorite ? '#ff4757' : '#ccc';
+                    }
+                });
+            }
+
+            // 更新播放按钮状态
+            updatePlayButton(isPlaying) {
+                const playBtn = this.getElement('#play-btn');
+                if (playBtn) {
+                    const icon = playBtn.querySelector('i');
+                    if (icon) {
+                        icon.className = isPlaying ? 'fas fa-pause' : 'fas fa-play';
+                    }
+                }
+            }
+
+            // 更新列表标题
+            updateListTitle(title, count) {
+                utils.safeSetText(this.getElement('#list-title'), title);
+                utils.safeSetText(this.getElement('#list-count'), `${count} 首歌曲`);
+            }
+
+            // 更新播放进度
+            updateProgress(progress, currentTime, duration) {
+                const fillEl = this.getElement('#progress-fill');
+                const currentTimeEl = this.getElement('#current-time');
+                const totalTimeEl = this.getElement('#total-time');
+
+                if (fillEl) fillEl.style.width = `${progress}%`;
+                if (currentTimeEl) {
+                    currentTimeEl.textContent = utils.formatTime(currentTime);
+                    currentTimeEl.classList.remove('time-initial');
+                }
+                if (totalTimeEl && duration) {
+                    totalTimeEl.textContent = utils.formatTime(duration);
+                    totalTimeEl.classList.remove('time-initial');
+                }
+            }
+
+            // HTML转义
+            escapeHtml(text) {
+                const div = document.createElement('div');
+                div.textContent = text;
+                return div.innerHTML;
+            }
+        }
+
+        // ==================== 移动端菜单管理 ====================
+        class MobileMenuManager {
+            constructor() {
+                this.drawer = document.getElementById('mobileDrawer');
+                this.overlay = document.getElementById('drawerOverlay');
+                this.toggleBtn = document.getElementById('navToggle');
+                this.isOpen = false;
+            }
+
+            init() {
+                this.toggleBtn?.addEventListener('click', () => this.toggle());
+                this.overlay?.addEventListener('click', () => this.close());
+
+                // 点击菜单项关闭菜单
+                this.drawer?.addEventListener('click', (e) => {
+                    if (e.target.closest('.category-item') || e.target.closest('.action-btn')) {
+                        setTimeout(() => this.close(), 300);
+                    }
+                });
+
+                // 阻止菜单内滚动传递
+                this.drawer?.addEventListener('touchmove', (e) => {
+                    e.stopPropagation();
+                }, { passive: false });
+
+                // ESC键关闭菜单
+                document.addEventListener('keydown', (e) => {
+                    if (e.key === 'Escape' && this.isOpen) {
+                        this.close();
+                    }
+                });
+            }
+
+            toggle() {
+                this.isOpen = !this.isOpen;
+                this.drawer?.classList.toggle('active', this.isOpen);
+                this.overlay?.classList.toggle('active', this.isOpen);
+                document.body.style.overflow = this.isOpen ? 'hidden' : '';
+            }
+
+            open() {
+                this.isOpen = true;
+                this.drawer?.classList.add('active');
+                this.overlay?.classList.add('active');
+                document.body.style.overflow = 'hidden';
+            }
+
+            close() {
+                this.isOpen = false;
+                this.drawer?.classList.remove('active');
+                this.overlay?.classList.remove('active');
+                document.body.style.overflow = '';
+            }
+        }
+
+        // ==================== 应用初始化 ====================
+        let player, musicManager, uiManager, mobileMenu;
+
+        function initApp() {
+            // 初始化管理器
+            player = new MusicPlayer();
+            musicManager = new MusicManager();
+            uiManager = new UIManager();
+            mobileMenu = new MobileMenuManager();
+
+            // 设置事件监听
+            setupEventListeners();
+
+            // 初始化移动端菜单
+            mobileMenu.init();
+
+            // 加载音乐数据
+            loadMusicData();
+
+            // 检查响应式布局
+            checkResponsiveLayout();
+
+            // 初始音量设置
+            player.setVolume(uiManager.getElement('#volume-slider')?.value || 0.8);
+
+            // 添加全局事件
+            window.addEventListener('resize', utils.throttle(checkResponsiveLayout, 100));
+
+            uiManager.showStatus('音乐播放器已就绪', 'success');
+        }
+
+        // ==================== 事件监听器设置 ====================
+        function setupEventListeners() {
+            // 事件总线监听
+            eventBus.on('musicLoaded', (count) => {
+                uiManager.showStatus(`已加载 ${count} 首音乐`, 'success');
+                uiManager.renderCategories();
+                uiManager.renderRankList();
+            });
+
+            eventBus.on('filterChanged', ({ list, category, filters }) => {
+                uiManager.renderMusicList(list, musicManager.currentIndex);
+                uiManager.updateListTitle(getCategoryTitle(category, filters), list.length);
+            });
+
+            eventBus.on('timeupdate', ({ currentTime, duration, progress }) => {
+                uiManager.updateProgress(progress, currentTime, duration);
+            });
+
+            eventBus.on('durationchange', (duration) => {
+                // 持续时间更新
+            });
+
+            eventBus.on('ended', () => {
+                handleSongEnded();
+            });
+
+            eventBus.on('error', (error) => {
+                uiManager.showStatus(error.message, 'error', 5000);
+            });
+
+            eventBus.on('play', () => {
+                uiManager.updatePlayButton(true);
+                const music = musicManager.getCurrentMusic();
+                if (music) {
+                    uiManager.updateTrackInfo(music);
+                }
+            });
+
+            eventBus.on('pause', () => {
+                uiManager.updatePlayButton(false);
+            });
+
+            eventBus.on('playMusic', ({ index, music }) => {
+                musicManager.currentIndex = index;
+                player.load(music.url);
+                player.play();
+                musicManager.addRecentPlayed(music.filename);
+                uiManager.updateTrackInfo(music);
+                musicManager.updatePlayCount(music.filename);
+            });
+
+            eventBus.on('toggleFavorite', (filename) => {
+                musicManager.toggleFavorite(filename);
+                const isFavorite = musicManager.categories.favorites.includes(filename);
+                uiManager.showStatus(
+                    isFavorite ? '已添加到收藏' : '已从收藏移除',
+                    isFavorite ? 'success' : 'info'
+                );
+            });
+
+            eventBus.on('selectCategory', ({ type, value }) => {
+                if (type === 'singer') {
+                    musicManager.currentCategory = 'singer';
+                    musicManager.filters.singer = value;
+                    musicManager.filters.search = '';
+
+                    // 清除搜索框内容
+                    const searchInput = uiManager.getElement('#search-input');
+                    if (searchInput) searchInput.value = '';
+
+                    musicManager.applyFilters();
+
+                    // 更新UI状态
+                    // 清除所有快速操作按钮的active状态
+                    uiManager.getAllElements('#desktopCategory .action-btn').forEach(el => el.classList.remove('active'));
+                    uiManager.getAllElements('#mobileDrawer .action-btn').forEach(el => el.classList.remove('active'));
+
+                    // 设置分类项为active
+                    uiManager.getAllElements('.category-item').forEach(el => el.classList.remove('active'));
+                    uiManager.getAllElements(`.category-item[data-value="${value}"]`).forEach(el => {
+                        el.classList.add('active');
+                    });
+                }
+            });
+
+            eventBus.on('playFromRank', ({ music }) => {
+                const originalIndex = musicManager.library.findIndex(item => item.filename === music.filename);
+                musicManager.currentIndex = originalIndex;
+                musicManager.filteredMusic = [...musicManager.library];
+                musicManager.currentCategory = 'all';
+                musicManager.filters = { singer: '', letter: '', search: '' };
+                musicManager.applyFilters();
+
+                player.load(music.url);
+                player.play();
+                musicManager.addRecentPlayed(music.filename);
+                uiManager.updateTrackInfo(music);
+                musicManager.updatePlayCount(music.filename);
+
+                // 移动端点击后关闭菜单
+                if (window.innerWidth <= 1024) {
+                    mobileMenu.close();
+                }
+            });
+
+            eventBus.on('playCountUpdated', () => {
+                uiManager.renderRankList();
+            });
+
+            // DOM事件监听
+            const searchInput = uiManager.getElement('#search-input');
+            const searchBtn = uiManager.getElement('#search-btn');
+            const refreshBtn = uiManager.getElement('#refresh-btn');
+            const playBtn = uiManager.getElement('#play-btn');
+            const prevBtn = uiManager.getElement('#prev-btn');
+            const nextBtn = uiManager.getElement('#next-btn');
+            const progressBar = uiManager.getElement('#progress-bar');
+            const volumeSlider = uiManager.getElement('#volume-slider');
+
+            // 搜索功能（防抖）
+            if (searchInput) {
+                const debouncedSearch = utils.debounce(() => {
+                    const keyword = utils.sanitizeInput(searchInput.value);
+                    if (keyword) {
+                        musicManager.filters.search = keyword;
+                        musicManager.currentCategory = 'all';
+
+                        // 清除所有按钮的active状态
+                        uiManager.getAllElements('.action-btn').forEach(b => b.classList.remove('active'));
+                        uiManager.getAllElements('.category-item').forEach(item => item.classList.remove('active'));
+
+                        musicManager.applyFilters();
+                    }
+                }, 300);
+
+                searchInput.addEventListener('input', debouncedSearch);
+
+                searchInput.addEventListener('keypress', (e) => {
+                    if (e.key === 'Enter') debouncedSearch();
+                });
+            }
+
+            // 搜索按钮
+            searchBtn?.addEventListener('click', () => {
+                const keyword = utils.sanitizeInput(searchInput?.value || '');
+                musicManager.filters.search = keyword;
+                musicManager.currentCategory = 'all';
+
+                // 清除所有按钮的active状态
+                uiManager.getAllElements('.action-btn').forEach(b => b.classList.remove('active'));
+                uiManager.getAllElements('.category-item').forEach(item => item.classList.remove('active'));
+
+                musicManager.applyFilters();
+            });
+
+            // 刷新按钮
+            refreshBtn?.addEventListener('click', () => {
+                uiManager.showStatus('正在刷新音乐列表...', 'info');
+                loadMusicData();
+            });
+
+            // 播放/暂停按钮
+            playBtn?.addEventListener('click', () => {
+                if (musicManager.filteredMusic.length === 0) {
+                    uiManager.showStatus('暂无可播放的音乐', 'error');
+                    return;
+                }
+
+                if (player.isPlaying) {
+                    player.pause();
+                } else {
+                    if (!player.audio.src) {
+                        const music = musicManager.getCurrentMusic();
+                        if (music) {
+                            player.load(music.url);
+                            uiManager.updateTrackInfo(music);
+                        }
+                    }
+                    player.play().then(success => {
+                        if (success) {
+                            uiManager.showStatus('开始播放', 'success');
+                        }
+                    });
+                }
+            });
+
+            // 上一曲/下一曲
+            prevBtn?.addEventListener('click', () => {
+                if (musicManager.filteredMusic.length === 0) return;
+                musicManager.currentIndex = musicManager.getPrevIndex();
+                const music = musicManager.getCurrentMusic();
+                player.load(music.url);
+                player.play();
+                musicManager.addRecentPlayed(music.filename);
+                uiManager.updateTrackInfo(music);
+            });
+
+            nextBtn?.addEventListener('click', () => {
+                if (musicManager.filteredMusic.length === 0) return;
+                musicManager.currentIndex = musicManager.getNextIndex();
+                const music = musicManager.getCurrentMusic();
+                player.load(music.url);
+                player.play();
+                musicManager.addRecentPlayed(music.filename);
+                uiManager.updateTrackInfo(music);
+            });
+
+            progressBar?.addEventListener('mousedown', (e) => {
+                if (player.audio.duration && player.audio.duration > 0) {
+                    const rect = progressBar.getBoundingClientRect();
+                    const offsetX = e.clientX - rect.left;
+                    const percent = Math.max(0, Math.min(1, offsetX / rect.width));
+
+                    player.seek(percent);
+
+                    // 添加鼠标移动事件
+                    const onMouseMove = (moveEvent) => {
+                        const moveX = moveEvent.clientX - rect.left;
+                        const movePercent = Math.max(0, Math.min(1, moveX / rect.width));
+                        player.seek(movePercent);
+                    };
+
+                    const onMouseUp = () => {
+                        document.removeEventListener('mousemove', onMouseMove);
+                        document.removeEventListener('mouseup', onMouseUp);
+                    };
+
+                    document.addEventListener('mousemove', onMouseMove);
+                    document.addEventListener('mouseup', onMouseUp);
+
+                    // 如果当前没有播放，开始播放
+                    if (!player.isPlaying && musicManager.filteredMusic.length > 0) {
+                        player.play().then(success => {
+                            if (success) {
+                                uiManager.updatePlayButton(true);
+                            }
+                        });
+                    }
+                }
+            });
+
+            // 进度条点击
+            progressBar?.addEventListener('click', (e) => {
+                if (player.audio.duration && player.audio.duration > 0) {
+                    const rect = progressBar.getBoundingClientRect();
+                    const offsetX = e.clientX - rect.left;
+                    const percent = Math.max(0, Math.min(1, offsetX / rect.width));
+
+                    player.seek(percent);
+
+                    // 如果当前没有播放，开始播放
+                    if (!player.isPlaying && musicManager.filteredMusic.length > 0) {
+                        player.play().then(success => {
+                            if (success) {
+                                uiManager.updatePlayButton(true);
+                            }
+                        });
+                    }
+                }
+            });
+
+            // 音量控制
+            volumeSlider?.addEventListener('input', () => {
+                player.setVolume(volumeSlider.value);
+            });
+
+            // 播放模式按钮
+            const modeSequenceBtn = uiManager.getElement('#mode-sequence');
+            const modeRandomBtn = uiManager.getElement('#mode-random');
+            const modeLoopBtn = uiManager.getElement('#mode-loop');
+
+            modeSequenceBtn?.addEventListener('click', () => {
+                setPlayMode('sequence');
+            });
+
+            modeRandomBtn?.addEventListener('click', () => {
+                setPlayMode('random');
+            });
+
+            modeLoopBtn?.addEventListener('click', () => {
+                setPlayMode('loop');
+            });
+
+            // 分类按钮（统一处理桌面端和移动端）
+            const setupCategoryButton = (button, category) => {
+                button?.addEventListener('click', () => {
+                    musicManager.currentCategory = category;
+                    musicManager.filters.singer = '';
+                    musicManager.filters.search = '';
+
+                    // 清除搜索框内容
+                    if (searchInput) searchInput.value = '';
+
+                    musicManager.applyFilters();
+
+                    // 更新按钮状态
+                    // 桌面端按钮
+                    if (button.id.includes('desktop')) {
+                        uiManager.getAllElements('#desktopCategory .action-btn').forEach(b => b.classList.remove('active'));
+                        uiManager.getAllElements('#mobileDrawer .action-btn').forEach(b => b.classList.remove('active'));
+                    } else {
+                        // 移动端按钮
+                        uiManager.getAllElements('#mobileDrawer .action-btn').forEach(b => b.classList.remove('active'));
+                        uiManager.getAllElements('#desktopCategory .action-btn').forEach(b => b.classList.remove('active'));
+                    }
+
+                    // 清除分类项高亮
+                    uiManager.getAllElements('.category-item').forEach(item => {
+                        item.classList.remove('active');
+                    });
+
+                    button.classList.add('active');
+                });
+            };
+
+            // 桌面端分类按钮
+            setupCategoryButton(uiManager.getElement('#all-songs-btn-desktop'), 'all');
+            setupCategoryButton(uiManager.getElement('#recent-btn-desktop'), 'recent');
+            setupCategoryButton(uiManager.getElement('#favorites-btn-desktop'), 'favorites');
+            setupCategoryButton(uiManager.getElement('#dj-btn-desktop'), 'dj');
+            setupCategoryButton(uiManager.getElement('#new-btn-desktop'), 'new');
+
+            // 移动端分类按钮
+            const mobileButtons = uiManager.getAllElements('#mobileDrawer .action-btn');
+            const mobileCategories = ['all', 'recent', 'favorites', 'dj', 'new'];
+            mobileButtons.forEach((btn, index) => {
+                if (index < mobileCategories.length) {
+                    setupCategoryButton(btn, mobileCategories[index]);
+                }
+            });
+        }
+
+        // ==================== 辅助函数 ====================
+        function getCategoryTitle(category, filters) {
+            const titles = {
+                all: '全部音乐',
+                recent: '最近播放',
+                favorites: '我的收藏',
+                singer: filters.singer || '歌手分类',
+                dj: 'DJ音乐',
+                new: '新歌榜'
+            };
+            return titles[category] || '音乐列表';
+        }
+
+        function setPlayMode(mode) {
+            musicManager.playMode = mode;
+
+            // 更新按钮状态
+            const modeSequenceBtn = uiManager.getElement('#mode-sequence');
+            const modeRandomBtn = uiManager.getElement('#mode-random');
+            const modeLoopBtn = uiManager.getElement('#mode-loop');
+
+            [modeSequenceBtn, modeRandomBtn, modeLoopBtn].forEach(btn => {
+                if (btn) btn.classList.remove('active');
+            });
+
+            if (mode === 'sequence' && modeSequenceBtn) modeSequenceBtn.classList.add('active');
+            if (mode === 'random' && modeRandomBtn) modeRandomBtn.classList.add('active');
+            if (mode === 'loop' && modeLoopBtn) modeLoopBtn.classList.add('active');
+
+            // 生成随机索引（如果需要）
+            if (mode === 'random') {
+                musicManager.generateShuffledIndexes();
+            }
+
+            uiManager.showStatus(
+                mode === 'sequence' ? '顺序播放' :
+                mode === 'random' ? '随机播放' : '单曲循环',
+                'info'
+            );
+        }
+
+        function handleSongEnded() {
+            if (musicManager.filteredMusic.length === 0) return;
+
+            if (musicManager.playMode === 'loop') {
+                player.audio.currentTime = 0;
+                player.play().catch(() => {
+                    uiManager.showStatus('循环播放失败，请手动点击播放', 'info');
+                    player.isPlaying = false;
+                });
+            } else {
+                musicManager.currentIndex = musicManager.getNextIndex();
+                const music = musicManager.getCurrentMusic();
+                if (music) {
+                    player.load(music.url);
+                    player.play().then(success => {
+                        if (success) {
+                            uiManager.updateTrackInfo(music);
+                            musicManager.addRecentPlayed(music.filename);
+                            musicManager.updatePlayCount(music.filename);
+                        }
+                    }).catch(() => {
+                        uiManager.showStatus('自动播放下一曲失败，请手动点击播放', 'info');
+                        player.isPlaying = false;
+                    });
+                }
+            }
+        }
+
+        async function loadMusicData() {
+            uiManager.setLoading('musicData', true);
+            const success = await musicManager.loadMusicData();
+            uiManager.setLoading('musicData', false);
+
+            if (success) {
+                musicManager.applyFilters();
+            }
+        }
+
+        function checkResponsiveLayout() {
+            const isMobile = window.innerWidth <= 1024;
+
+            const desktopCategory = uiManager.getElement('#desktopCategory');
+            const desktopRank = uiManager.getElement('#desktopRank');
+            const mobileHeader = uiManager.getElement('.mobile-header');
+            const currentTrackInfo = uiManager.getElement('#current-track-info');
+            const mobileTrackInfo = uiManager.getElement('#mobile-track-info');
+
+            if (isMobile) {
+                // 移动端布局
+                if (desktopCategory) desktopCategory.style.display = 'none';
+                if (desktopRank) desktopRank.style.display = 'none';
+                if (mobileHeader) mobileHeader.style.display = 'flex';
+                if (currentTrackInfo) currentTrackInfo.style.display = 'none';
+                if (mobileTrackInfo) mobileTrackInfo.style.display = 'flex';
+            } else {
+                // 桌面端布局
+                if (desktopCategory) desktopCategory.style.display = 'block';
+                if (desktopRank) desktopRank.style.display = 'block';
+                if (mobileHeader) mobileHeader.style.display = 'none';
+                if (currentTrackInfo) currentTrackInfo.style.display = 'block';
+                if (mobileTrackInfo) mobileTrackInfo.style.display = 'none';
+
+                // 关闭移动菜单
+                mobileMenu.close();
+            }
+        }
+
+        // ==================== 启动应用 ====================
+        document.addEventListener('DOMContentLoaded', initApp);
+    </script>
+</body>
+</html>

@@ -1,0 +1,41 @@
+[
+  {
+    "name": "你知道我的迷惘",
+    "singer": "BEYOND",
+    "url": "/Music/1.mp3",
+    "filename": "1.mp3"
+  },
+  {
+    "name": "再见理想",
+    "singer": "BEYOND",
+    "url": "/Music/2.mp3",
+    "filename": "2.mp3"
+  },
+  {
+    "name": "农民",
+    "singer": "BEYOND",
+    "url": "/Music/3.mp3",
+    "filename": "3.mp3"
+  },
+  {
+    "name": "放空",
+    "singer": "A1 TRIP _ 大籽 _ Lil E",
+    "url": "/Music/1070.mp3",
+    "filename": "1070.mp3",
+    "category": "新歌榜"
+  },
+  {
+    "name": "Amani (粤语)",
+    "singer": "BEYOND",
+    "url": "/Music/1379.mp3",
+    "filename": "1379.mp3",
+    "category": "普通歌曲"
+  },
+  {
+    "name": "就忘了吧 (DJAh版)",
+    "singer": "1K",
+    "url": "/Music/1451.mp3",
+    "filename": "1451.mp3",
+    "category": "DJ"
+  }
+]
